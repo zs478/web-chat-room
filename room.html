@@ -1,0 +1,161 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>聊天室</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft Yahei",system-ui}
+body{background:#f0f4f8;padding:20px}
+.container{width:1000px;margin:0 auto;background:#fff;border-radius:16px;box-shadow:0 8px 24px #00000015;overflow:hidden}
+.top-bar{padding:16px 20px;background:#2563eb;display:flex;gap:10px;flex-wrap:wrap}
+#roomInput{flex:1;padding:10px 12px;border:none;border-radius:8px;font-size:15px}
+#chkPri{color:white}
+#priPwd{width:140px;display:none;padding:8px;border-radius:6px;border:0}
+#btnCreate{background:#16a34a;color:white;border:none;padding:10px 16px;border-radius:8px;cursor:pointer}
+#btnJoin{background:#f59e0b;color:white;border:none;padding:10px 16px;border-radius:8px;cursor:pointer}
+.content-wrap{display:flex;height:500px}
+#chat{flex:1;padding:16px;overflow-y:auto;background:#f8fafc;line-height:1.6}
+#online{width:240px;padding:16px;border-left:1px solid #e2e8f0;overflow-y:auto;background:#ffffff}
+#online h4{margin-bottom:10px;color:#333}
+.send-bar{display:flex;gap:10px;padding:16px 20px;border-top:1px solid #e2e8f0}
+#msgInput{flex:1;padding:10px 14px;border:1px solid #d2d8e0;border-radius:8px;font-size:15px}
+#msgInput:focus{outline:none;border-color:#2563eb}
+#btnSend{background:#dc2626;color:white;border:none;padding:10px 20px;border-radius:8px;cursor:pointer}
+.chat-item{margin-bottom:8px}
+.normal{color:#111827}
+.sys{color:#0369a1}
+.private{color:#b91c1c;font-weight:500}
+.tag-super{color:#9333ea;font-weight:bold}
+.tag-admin{color:#d97706;font-weight:bold}
+
+/*密码弹窗*/
+.modal{position:fixed;inset:0;background:rgba(0,0,0,0.4);display:none;align-items:center;justify-content:center;z-index:999}
+.mbox{background:#fff;padding:22px;border-radius:12px;width:340px}
+.mbox input{width:100%;padding:10px;margin:10px 0;border:1px solid #ccc;border-radius:8px}
+.mbtn{display:flex;gap:8px;margin-top:10px}
+#mCancel{flex:1;padding:9px;background:#888;color:white;border:none;border-radius:8px}
+#mOk{flex:1;padding:9px;background:#2563eb;color:white;border:none;border-radius:8px}
+</style>
+</head>
+<body>
+<div class="container">
+    <div class="top-bar">
+        <input id="roomInput" placeholder="房间名称">
+        <label id="chkPri"><input type="checkbox" id="isPrivate">私密房间</label>
+        <input id="priPwd" placeholder="私密房间密码">
+        <button id="btnCreate" onclick="createRoom()">创建房间</button>
+        <button id="btnJoin" onclick="clickJoin()">加入房间</button>
+    </div>
+    <div class="content-wrap">
+        <div id="chat"></div>
+        <div id="online">
+            <h4>在线用户列表</h4>
+        </div>
+    </div>
+    <div class="send-bar">
+        <input id="msgInput" placeholder="消息 / @某人私聊 / kick 昵称 / giveadmin 昵称 / removeadmin 昵称">
+        <button id="btnSend" onclick="sendMsg()">发送</button>
+    </div>
+</div>
+
+<!--私密房间密码弹窗-->
+<div class="modal" id="pwdModal">
+    <div class="mbox">
+        <div>输入私密房间密码</div>
+        <input id="modalPwd" type="password" placeholder="房间密码">
+        <div class="mbtn">
+            <button id="mCancel" onclick="closeModal()">取消</button>
+            <button id="mOk" onclick="sendJoin()">确认</button>
+        </div>
+    </div>
+</div>
+
+<script>
+const name = localStorage.getItem("chatUser");
+if(!name){
+    alert("请先登录");
+    location.href = "index.html";
+}
+let ws = new WebSocket("ws://127.0.0.1:8001");
+let targetRoomName = "";
+
+//勾选私密显示密码框
+document.getElementById("isPrivate").onchange = function(){
+    document.getElementById("priPwd").style.display = this.checked?"block":"none";
+}
+
+ws.onopen = ()=>{
+    ws.send(JSON.stringify({action:"login", user: name}));
+}
+ws.onmessage = (e)=>{
+    const d = JSON.parse(e.data);
+    if(d.type === "chat") append(`[${d.from}] ${d.text}`,"normal");
+    else if(d.type === "sys") append(`【系统】${d.text}`,"sys");
+    else if(d.type === "private") append(`【私聊来自${d.from}】${d.text}`,"private");
+    else if(d.type === "err") alert(d.msg);
+    else if(d.type === "room" && !d.ok) alert(d.msg);
+    if(d.online) {
+        let html = "<h4>在线用户列表</h4>";
+        d.online.forEach(u=>{
+            let tag = "";
+            if(u.role==="super") tag = '<span class="tag-super">【超级管理员】</span>';
+            else if(u.role==="admin") tag = '<span class="tag-admin">【管理员】</span>';
+            html += `<div>${u.name} ${tag}</div>`;
+        })
+        document.getElementById("online").innerHTML = html;
+    }
+}
+
+function append(text, cls){
+    const div = document.createElement("div");
+    div.className = "chat-item " + cls;
+    div.innerText = text;
+    document.getElementById("chat").appendChild(div);
+    document.getElementById("chat").scrollTop = document.getElementById("chat").scrollHeight;
+}
+
+//创建房间
+function createRoom(){
+    const r = document.getElementById("roomInput").value.trim();
+    const pri = document.getElementById("isPrivate").checked;
+    const pwd = document.getElementById("priPwd").value.trim();
+    ws.send(JSON.stringify({
+        action:"create_room",
+        room:r,
+        is_private:pri,
+        room_pwd:pwd
+    }));
+}
+
+//点击加入：弹出密码弹窗
+function clickJoin(){
+    targetRoomName = document.getElementById("roomInput").value.trim();
+    if(!targetRoomName){
+        alert("请输入房间名");
+        return;
+    }
+    document.getElementById("pwdModal").style.display = "flex";
+    document.getElementById("modalPwd").value = "";
+}
+function closeModal(){
+    document.getElementById("pwdModal").style.display = "none";
+    targetRoomName = "";
+}
+function sendJoin(){
+    const p = document.getElementById("modalPwd").value.trim();
+    ws.send(JSON.stringify({
+        action:"join_room",
+        room:targetRoomName,
+        room_pwd:p
+    }));
+    closeModal();
+}
+
+function sendMsg(){
+    const txt = document.getElementById("msgInput").value.trim();
+    ws.send(JSON.stringify({action:"send", text: txt}));
+    document.getElementById("msgInput").value = "";
+}
+</script>
+</body>
+</html>

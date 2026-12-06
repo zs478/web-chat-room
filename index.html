@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>聊天室登录注册</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft Yahei",system-ui}
+body{background:#f0f4f8;height:100vh;display:flex;align-items:center;justify-content:center}
+.card{width:400px;background:#fff;padding:32px;border-radius:16px;box-shadow:0 8px 24px #00000015}
+h2{text-align:center;margin-bottom:24px;color:#222}
+.box{margin-bottom:16px}
+input{width:100%;padding:11px 14px;border:1px solid #d2d8e0;border-radius:8px;font-size:15px}
+input:focus{outline:none;border-color:#2563eb}
+.check-row{display:flex;gap:6px;align-items:center;margin-bottom:16px}
+#remember{width:auto}
+.btns{display:flex;gap:10px;margin-top:10px}
+#regBtn{flex:1;background:#16a34a;color:white;border:none;padding:11px;border-radius:8px;cursor:pointer}
+#loginBtn{flex:1;background:#2563eb;color:white;border:none;padding:11px;border-radius:8px;cursor:pointer}
+.msg{margin-top:12px;color:#b91c1c}
+</style>
+</head>
+<body>
+<div class="card">
+    <h2>多人聊天室</h2>
+    <div class="box">
+        <input id="un" placeholder="用户名">
+    </div>
+    <div class="box">
+        <input id="pwd" type="password" placeholder="密码">
+    </div>
+    <div class="check-row">
+        <input type="checkbox" id="remember">
+        <label for="remember">记住我</label>
+    </div>
+    <div class="btns">
+        <button id="regBtn" onclick="doReg()">注册</button>
+        <button id="loginBtn" onclick="doLogin()">登录</button>
+    </div>
+    <div class="msg" id="msg"></div>
+</div>
+
+<script>
+window.onload = function(){
+    const su = localStorage.getItem("chatUser");
+    const sp = localStorage.getItem("chatPwd");
+    if(su && sp){
+        document.getElementById("un").value = su;
+        document.getElementById("pwd").value = sp;
+        document.getElementById("remember").checked = true;
+    }
+}
+
+let ws;
+async function connectWs(){
+    ws = new WebSocket("ws://127.0.0.1:8001");
+    ws.onopen = ()=>{}
+    ws.onclose = ()=>setTimeout(connectWs,2000)
+    ws.onmessage = function(e){
+        const d = JSON.parse(e.data);
+        handleMsg(d);
+    }
+}
+connectWs();
+
+async function doReg(){
+    const un=document.getElementById("un").value.trim();
+    const pwd=document.getElementById("pwd").value.trim();
+    ws.send(JSON.stringify({action:"register",user:un,pwd:pwd}));
+}
+async function doLogin(){
+    const un=document.getElementById("un").value.trim();
+    const pwd=document.getElementById("pwd").value.trim();
+    const rem = document.getElementById("remember").checked;
+    if(rem){
+        localStorage.setItem("chatUser",un);
+        localStorage.setItem("chatPwd",pwd);
+    }else{
+        localStorage.removeItem("chatUser");
+        localStorage.removeItem("chatPwd");
+    }
+    ws.send(JSON.stringify({action:"login",user:un,pwd:pwd}));
+}
+
+function handleMsg(d){
+    if(d.type === "auth"){
+        document.getElementById("msg").innerText = d.msg;
+        if(d.ok){
+            location.href="room.html";
+        }
+    }
+}
+</script>
+</body>
+</html>
