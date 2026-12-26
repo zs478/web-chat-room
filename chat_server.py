@@ -9,18 +9,17 @@ import asyncio
 import json
 import os
 import socket
-import threading
-from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse
 
 import websockets
+from websockets.datastructures import Headers
+from websockets.http11 import Response
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 USERS_FILE = os.path.join(BASE_DIR, "users.json")
-HTML_FILE = os.path.join(BASE_DIR, "index.html")
 
-HTTP_PORT = 8000
-WS_PORT = 8001
+PORT = int(os.environ.get("PORT", "8000"))
+
 
 SUPER_ADMIN_NAME = "zs"
 SUPER_ADMIN_PWD = "237654qzz"
@@ -338,64 +337,30 @@ async def dispatch(sess, action, data):
     await ws_send(ws, {"type": "err", "msg": "未知操作：%s"})
 
 
-class PageHandler(BaseHTTPRequestHandler):
-    def log_message(self, fmt, *args):
-        pass
-
-    def do_GET(self):
-        path = urlparse(self.path).path
-        if path in ("/", "/index.html"):
-            try:
-                with open(HTML_FILE, "rb") as f:
-                    body = f.read()
-            except Exception:
-                body = "找不到 index.html，请把它和 chat_server.py 放在同一目录".encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            try:
-                self.wfile.write(body)
-            except Exception:
-                pass
-            return
-        # ==========新增这一段，支持room.html==========
-        if path == "/room.html":
-            ROOM_HTML_FILE = os.path.join(BASE_DIR, "room.html")
-            try:
-                with open(ROOM_HTML_FILE, "rb") as f:
-                    body = f.read()
-            except Exception:
-                body = "找不到 room.html，请把它和 chat_server.py 放在同一目录".encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            try:
-                self.wfile.write(body)
-            except Exception:
-                pass
-            return
-        # ==========================================
-        if path == "/favicon.ico":
-            self.send_response(204)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        self.send_response(404)
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+def http_response(status, reason, body=b""):
+    headers = Headers()
+    headers["Content-Type"] = "text/html; charset=utf-8"
+    headers["Content-Length"] = str(len(body))
+    headers["Cache-Control"] = "no-store"
+    headers["Connection"] = "close"
+    return Response(status, reason, headers, body)
 
 
-class PageServer(ThreadingHTTPServer):
-    daemon_threads = True
-
-
-def start_http():
-    srv = PageServer(("0.0.0.0", HTTP_PORT), PageHandler)
-    srv.serve_forever()
+def process_request(connection, request):
+    # WebSocket 握手交给 websockets 处理，其余请求返回页面
+    if request.headers.get("Upgrade", "").lower() == "websocket":
+        return None
+    path = urlparse(request.path).path
+    if path in ("/", "/index.html", "/room.html"):
+        name = "room.html" if path == "/room.html" else "index.html"
+        try:
+            with open(os.path.join(BASE_DIR, name), "rb") as f:
+                return http_response(200, "OK", f.read())
+        except OSError:
+            return http_response(404, "Not Found")
+    if path == "/favicon.ico":
+        return http_response(204, "No Content")
+    return http_response(404, "Not Found")
 
 
 def local_ip():
@@ -411,13 +376,12 @@ def local_ip():
 
 async def main():
     load_users()
-    threading.Thread(target=start_http, daemon=True).start()
-    async with websockets.serve(handler, "0.0.0.0", WS_PORT, max_size=2 ** 20):
+    async with websockets.serve(handler, "0.0.0.0", PORT, max_size=2 ** 20,
+                                process_request=process_request):
         print("=" * 60)
         print("  网页聊天室｜公开+私密密码房间｜记住我登录")
-        print("  本机访问：  http://127.0.0.1:%d" % HTTP_PORT)
-        print("  局域网访问：http://%s:%d" % (local_ip(), HTTP_PORT))
-        print("  WebSocket端口：%d" % WS_PORT)
+        print("  本机访问：  http://127.0.0.1:%d" % PORT)
+        print("  局域网访问：http://%s:%d" % (local_ip(), PORT))
         print("  按 Ctrl+C 停止服务")
         print("=" * 60)
         await asyncio.Future()
