@@ -76,7 +76,7 @@ if(!name){
     alert("请先登录");
     location.href = "index.html";
 }
-let ws = new WebSocket("ws://127.0.0.1:8001");
+let ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host);
 let targetRoomName = "";
 
 //勾选私密显示密码框
@@ -85,7 +85,7 @@ document.getElementById("isPrivate").onchange = function(){
 }
 
 ws.onopen = ()=>{
-    ws.send(JSON.stringify({action:"login", user: name}));
+    ws.send(JSON.stringify({action:"login", user: name, pwd: localStorage.getItem("chatPwd") || ""}));
 }
 ws.onmessage = (e)=>{
     const d = JSON.parse(e.data);

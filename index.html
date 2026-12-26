@@ -52,7 +52,7 @@ window.onload = function(){
 
 let ws;
 async function connectWs(){
-    ws = new WebSocket("ws://127.0.0.1:8001");
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host);
     ws.onopen = ()=>{}
     ws.onclose = ()=>setTimeout(connectWs,2000)
     ws.onmessage = function(e){
